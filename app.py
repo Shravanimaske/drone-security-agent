@@ -3,6 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from src.ai import ask, read_frame
 from src.database import load_events, search
 from src.memory import next_zone, zone_status
 from src.rules import check_alerts
@@ -85,3 +86,32 @@ st.dataframe(status, hide_index=True)
 target = next_zone(status)
 if target:
     st.info(f"Recommended next check: {target}")
+
+st.subheader("AI analyst")
+try:
+    key = st.secrets["GEMINI_API_KEY"]
+except (KeyError, FileNotFoundError):
+    key = None
+
+if not key:
+    st.info("Add GEMINI_API_KEY to the app secrets to enable the AI analyst.")
+else:
+    frame_text = st.text_input("Frame", placeholder="Blue truck at gate")
+    telemetry = st.text_input(
+        "Telemetry", placeholder="Time 00:01, location: gate, altitude 20 m")
+    if st.button("Read frame") and frame_text and telemetry:
+        try:
+            event = read_frame(key, frame_text, telemetry)
+            event["frame_id"] = len(events) + 1
+            st.session_state.added.append(event)
+            st.rerun()
+        except Exception as error:
+            st.error(f"Could not read the frame: {error}")
+
+    question = st.text_input("Ask a question", value="Summarise the video in one sentence.")
+    if st.button("Ask"):
+        try:
+            context = {"frames": events, "alerts": alerts, "zones": status}
+            st.write(ask(key, question, context))
+        except Exception as error:
+            st.error(f"The AI request failed: {error}")
