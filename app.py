@@ -1,16 +1,78 @@
+import json
 from pathlib import Path
 
 import streamlit as st
 
 from src.database import load_events, search
+from src.rules import check_alerts
+
+ZONES = ["main gate", "garage", "driveway", "backyard"]
+OBJECTS = ["person", "truck", "car", "motorcycle", "fire", "smoke",
+           "accident", "person_down"]
+DATA = Path(__file__).parent / "data" / "sample_events.json"
 
 st.set_page_config(page_title="Drone Security Analyst", layout="wide")
 st.title("Drone Security Analyst")
 
-db = load_events(Path(__file__).parent / "data" / "sample_events.json")
-choice = st.selectbox("Show events for", ["all", "truck", "person"])
-rows = search(db, "" if choice == "all" else choice)
+if "added" not in st.session_state:
+    st.session_state.added = []
+
+with st.sidebar.form("new_frame", clear_on_submit=True):
+    st.subheader("Simulate a frame")
+    time = st.time_input("Time", value=None, step=60)
+    zone = st.selectbox("Zone", ZONES)
+    objects = st.multiselect("Objects", OBJECTS)
+    vehicle = st.text_input("Vehicle (optional)", placeholder="blue Ford F150")
+    description = st.text_input("Description")
+    submitted = st.form_submit_button("Add frame")
+
+sample = json.loads(DATA.read_text(encoding="utf-8"))
+
+if submitted:
+    if time is None or not objects:
+        st.sidebar.error("Choose a time and at least one object.")
+    else:
+        st.session_state.added.append({
+            "frame_id": len(sample) + len(st.session_state.added) + 1,
+            "time": time.strftime("%H:%M"),
+            "zone": zone,
+            "objects": objects,
+            "vehicle": vehicle.strip(),
+            "description": description or f"{', '.join(objects)} at {zone}",
+        })
+
+if st.sidebar.button("Reset added frames"):
+    st.session_state.added = []
+
+events = sample + st.session_state.added
+db = load_events(DATA)
+for e in st.session_state.added:
+    db.execute("INSERT INTO frames VALUES (?, ?, ?, ?, ?)",
+               (e["frame_id"], e["time"], e["zone"], e["description"],
+                ",".join(e["objects"])))
+
+st.subheader("Alerts")
+alerts = check_alerts(events)
+for alert in alerts:
+    st.warning(alert)
+if not alerts:
+    st.info("No alerts.")
+
+st.subheader("Frame index")
+left, middle, right = st.columns(3)
+choice = left.selectbox("Object", ["all"] + OBJECTS)
+start = middle.time_input("From", value=None, step=60)
+end = right.time_input("To", value=None, step=60)
+rows = search(
+    db,
+    "" if choice == "all" else choice,
+    start.strftime("%H:%M") if start else "00:00",
+    end.strftime("%H:%M") if end else "23:59",
+)
 st.dataframe(
     [dict(zip(["Frame", "Time", "Zone", "Description"], r)) for r in rows],
     hide_index=True,
 )
+
+seen = sorted({o for e in events for o in e["objects"]})
+st.caption(f"Objects seen so far: {', '.join(seen)}")
