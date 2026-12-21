@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from pathlib import Path
 
 import streamlit as st
@@ -7,6 +9,7 @@ from src.ai import ask, read_frame
 from src.database import load_events, search
 from src.memory import next_zone, zone_status
 from src.rules import check_alerts
+from src.video import describe_frames, sample_frames, to_events
 
 ZONES = ["main gate", "garage", "driveway", "backyard"]
 OBJECTS = ["person", "truck", "car", "motorcycle", "fire", "smoke",
@@ -44,6 +47,7 @@ if submitted:
         })
 
 if st.sidebar.button("Reset added frames"):
+    st.session_state.pop("clip", None)
     st.session_state.added = []
 
 events = sample + st.session_state.added
@@ -54,7 +58,7 @@ for e in st.session_state.added:
                 ",".join(e["objects"])))
 
 st.subheader("Alerts")
-alerts = check_alerts(events)
+alerts = list(dict.fromkeys(check_alerts(events)))
 for alert in alerts:
     st.warning(alert)
 if not alerts:
@@ -115,3 +119,31 @@ else:
             st.write(ask(key, question, context))
         except Exception as error:
             st.error(f"The AI request failed: {error}")
+
+st.subheader("Analyse a video")
+st.caption("Use footage you may share. Sampled frames are sent to Google.")
+clip = st.file_uploader("Video clip", type=["mp4", "mov", "avi"])
+left, middle = st.columns(2)
+clip_zone = left.selectbox("Zone filmed", ZONES)
+clip_start = middle.time_input("Clip start time", value=None, step=60)
+if st.button("Analyse video", disabled=not (key and clip and clip_start)):
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as temp:
+            temp.write(clip.getvalue())
+        frames = sample_frames(temp.name)
+        os.remove(temp.name)
+        if not frames:
+            raise ValueError("No frames could be read from this file.")
+        found = to_events(describe_frames(key, frames), frames,
+                          clip_start.strftime("%H:%M"), clip_zone,
+                          len(events) + 1)
+        st.session_state.added.extend(found)
+        st.session_state.clip = [(jpg, e) for (_, jpg), e in zip(frames, found)]
+        st.rerun()
+    except Exception as error:
+        st.error(f"Could not analyse the video: {error}")
+
+for jpg, e in st.session_state.get("clip", []):
+    picture, text = st.columns([1, 2])
+    picture.image(jpg)
+    text.write(f"**Frame {e['frame_id']}, {e['time']}:** {e['description']}")
