@@ -4,6 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from src.database import load_events, search
+from src.memory import next_zone, zone_status
 from src.rules import check_alerts
 
 ZONES = ["main gate", "garage", "driveway", "backyard"]
@@ -76,3 +77,11 @@ st.dataframe(
 
 seen = sorted({o for e in events for o in e["objects"]})
 st.caption(f"Objects seen so far: {', '.join(seen)}")
+
+st.subheader("Property memory")
+status = zone_status(events, ZONES, events[-1]["time"])
+st.caption(f"As of the latest frame, {events[-1]['time']}")
+st.dataframe(status, hide_index=True)
+target = next_zone(status)
+if target:
+    st.info(f"Recommended next check: {target}")
