@@ -1,0 +1,5 @@
+[
+  {"frame_id": 1, "time": "12:00", "zone": "garage", "description": "Blue Ford F150 parked at garage", "objects": ["truck"]},
+  {"frame_id": 2, "time": "00:01", "zone": "main gate", "description": "Person standing at main gate", "objects": ["person"]},
+  {"frame_id": 3, "time": "00:06", "zone": "main gate", "description": "Same area, person still standing at gate", "objects": ["person"]}
+]
